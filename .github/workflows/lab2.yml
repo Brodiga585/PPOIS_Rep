@@ -1,4 +1,4 @@
-name: Lab 2 C++ CI/CD (Pizzeria OOP)
+name: Lab 2 CI/CD (Pizzeria)
 
 on:
   push:
@@ -8,97 +8,69 @@ on:
     branches: [ "main" ]
 
 jobs:
-  build-test-and-coverage:
+  build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build and coverage tools
+      - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ gcovr
+          sudo apt-get install -y cmake g++ cppcheck gcovr
 
-      - name: Configure CMake with Coverage Flags
+      - name: Static analysis (cppcheck)
         run: |
-          cmake -S lab2 -B build_lab2 \
-            -DCMAKE_CXX_FLAGS="--coverage -O0 -g"
+          cppcheck --enable=warning,performance \
+            --error-exitcode=1 \
+            --std=c++17 \
+            --suppress=missingIncludeSystem \
+            --suppress=missingInclude \
+            lab2/src lab2/include
 
-      - name: Build Project and Tests
-        run: |
-          cmake --build build_lab2
+      - name: Configure CMake with coverage
+        run: cmake -S lab2 -B build -DPIZZERIA_ENABLE_COVERAGE=ON
 
-      - name: Run Unit Tests
-        run: |
-          ctest --test-dir build_lab2 --output-on-failure
+      - name: Build project and tests
+        run: cmake --build build --parallel
 
-      - name: Check Test Coverage (>90%)
+      - name: Run unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Check test coverage (>= 90%)
         run: |
           gcovr -r lab2 \
             --filter "lab2/src/" \
             --exclude "lab2/src/main.cpp" \
             --fail-under-line 90 \
             --print-summary \
-            build_lab2
+            build
 
-      - name: Package Release Artifact
+      - name: Package build artifact
         run: |
-          mkdir -p artifact_lab2_ubuntu
-          cp build_lab2/bin/pizzeria_app artifact_lab2_ubuntu/
+          mkdir -p artifact
+          cp build/bin/pizzeria_app artifact/
 
-      - name: Upload Artifact
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: lab2-ubuntu
-          path: artifact_lab2_ubuntu/
+          name: pizzeria-linux
+          path: artifact/
 
-  build-windows:
-    runs-on: windows-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install CMake
-        run: choco install cmake -y
-
-      - name: Configure CMake (Windows)
-        run: cmake -S lab2 -B build_lab2 -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build Project and Tests
-        run: cmake --build build_lab2 --config Release
-
-      - name: Run Unit Tests (Windows)
-        run: ctest --test-dir build_lab2 -C Release --output-on-failure
-
-      - name: Package Release Artifact
-        shell: bash
-        run: |
-          mkdir -p artifact_lab2_windows
-          cp build_lab2/bin/Release/pizzeria_app.exe artifact_lab2_windows/
-
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: lab2-windows
-          path: artifact_lab2_windows/
-
-  publish-release:
-    needs: [build-test-and-coverage, build-windows]
+  release:
+    needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download All Artifacts
+      - name: Download build artifact
         uses: actions/download-artifact@v4
         with:
-          path: release_artifacts
+          name: pizzeria-linux
+          path: artifact
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            release_artifacts/lab2-ubuntu/*
-            release_artifacts/lab2-windows/*
+          files: artifact/pizzeria_app
