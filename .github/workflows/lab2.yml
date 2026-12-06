@@ -1,0 +1,104 @@
+name: Lab 2 C++ CI/CD (Pizzeria OOP)
+
+on:
+  push:
+    branches: [ "main", "feature/*" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build-test-and-coverage:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build and coverage tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ gcovr
+
+      - name: Configure CMake with Coverage Flags
+        run: |
+          cmake -S lab2 -B build_lab2 \
+            -DCMAKE_CXX_FLAGS="--coverage -O0 -g"
+
+      - name: Build Project and Tests
+        run: |
+          cmake --build build_lab2
+
+      - name: Run Unit Tests
+        run: |
+          ctest --test-dir build_lab2 --output-on-failure
+
+      - name: Check Test Coverage (>90%)
+        run: |
+          gcovr -r lab2 \
+            --filter "lab2/src/" \
+            --exclude "lab2/src/main.cpp" \
+            --fail-under-line 90 \
+            --print-summary \
+            build_lab2
+
+      - name: Package Release Artifact
+        run: |
+          mkdir -p artifact_lab2_ubuntu
+          cp build_lab2/bin/pizzeria_app artifact_lab2_ubuntu/
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab2-ubuntu
+          path: artifact_lab2_ubuntu/
+
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install CMake
+        run: choco install cmake -y
+
+      - name: Configure CMake (Windows)
+        run: cmake -S lab2 -B build_lab2 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Project and Tests
+        run: cmake --build build_lab2 --config Release
+
+      - name: Run Unit Tests (Windows)
+        run: ctest --test-dir build_lab2 -C Release --output-on-failure
+
+      - name: Package Release Artifact
+        shell: bash
+        run: |
+          mkdir -p artifact_lab2_windows
+          cp build_lab2/bin/Release/pizzeria_app.exe artifact_lab2_windows/
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab2-windows
+          path: artifact_lab2_windows/
+
+  publish-release:
+    needs: [build-test-and-coverage, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_artifacts
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release_artifacts/lab2-ubuntu/*
+            release_artifacts/lab2-windows/*
