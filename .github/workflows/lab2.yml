@@ -1,25 +1,29 @@
-name: Lab 2 CI/CD (Pizzeria)
+name: Lab 2 CI/CD
 
 on:
   push:
-    branches: [ "main", "feature/*" ]
-    tags: [ "v*" ]
+    branches: [main, feature-lab2, "feature/*"]
+    tags: ["v*"]
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Linux
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake g++ cppcheck gcovr
+      - name: Install analysis and coverage tools
+        run: sudo apt-get update && sudo apt-get install -y cppcheck gcovr
 
-      - name: Static analysis (cppcheck)
+      - name: Run static analysis
         run: |
           cppcheck --enable=warning,performance \
             --error-exitcode=1 \
@@ -28,17 +32,18 @@ jobs:
             --suppress=missingInclude \
             lab2/src lab2/include
 
-      - name: Configure CMake with coverage
-        run: cmake -S lab2 -B build -DPIZZERIA_ENABLE_COVERAGE=ON
+      - name: Configure CMake
+        run: >
+          cmake -S lab2 -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="--coverage -O0 -g"
 
-      - name: Build project and tests
+      - name: Build
         run: cmake --build build --parallel
 
       - name: Run unit tests
-        run: ctest --test-dir build --output-on-failure
-
-      - name: Check test coverage (>= 90%)
         run: |
+          ctest --test-dir build --output-on-failure
           gcovr -r lab2 \
             --filter "lab2/src/" \
             --exclude "lab2/src/main.cpp" \
@@ -46,31 +51,27 @@ jobs:
             --print-summary \
             build
 
-      - name: Package build artifact
-        run: |
-          mkdir -p artifact
-          cp build/bin/pizzeria_app artifact/
-
-      - name: Upload build artifact
+      - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
           name: pizzeria-linux
-          path: artifact/
+          path: build/bin/pizzeria_app
+          if-no-files-found: error
 
   release:
+    name: Publish release
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download build artifact
+      - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
-          name: pizzeria-linux
-          path: artifact
+          path: artifacts
 
-      - name: Publish to GitHub Releases
+      - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: artifact/pizzeria_app
+          files: artifacts/*/*
