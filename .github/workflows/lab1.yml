@@ -99,7 +99,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
+        
       - name: Configure CMake
         run: cmake -S "${{ matrix.project.path }}" -B "${{ env.BUILD_DIR }}"
 
@@ -151,6 +151,7 @@ jobs:
     concurrency:
       group: pages
       cancel-in-progress: false
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
