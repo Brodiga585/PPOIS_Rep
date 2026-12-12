@@ -58,9 +58,42 @@ jobs:
           path: build/bin/pizzeria_app
           if-no-files-found: error
 
+  build-windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S lab2 -B build_windows -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build_windows --config Release --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build_windows --build-config Release --output-on-failure
+
+      - name: Package application
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifact_windows | Out-Null
+          $app = Get-ChildItem -Path build_windows -Filter pizzeria_app.exe -Recurse |
+            Select-Object -First 1
+          if ($null -eq $app) { throw "pizzeria_app.exe was not produced" }
+          Copy-Item $app.FullName -Destination artifact_windows
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: pizzeria-windows
+          path: artifact_windows/
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: build
+    needs: [build, build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
