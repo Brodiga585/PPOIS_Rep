@@ -1,0 +1,110 @@
+name: Lab 2 CI/CD
+
+on:
+  push:
+    branches: [main, feature-lab2, "feature/*"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install analysis and coverage tools
+        run: sudo apt-get update && sudo apt-get install -y cppcheck gcovr
+
+      - name: Run static analysis
+        run: |
+          cppcheck --enable=warning,performance \
+            --error-exitcode=1 \
+            --std=c++17 \
+            --suppress=missingIncludeSystem \
+            --suppress=missingInclude \
+            lab2/src lab2/include
+
+      - name: Configure CMake
+        run: >
+          cmake -S lab2 -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="--coverage -O0 -g"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Run unit tests
+        run: |
+          ctest --test-dir build --output-on-failure
+          gcovr -r lab2 \
+            --filter "lab2/src/" \
+            --exclude "lab2/src/main.cpp" \
+            --fail-under-line 90 \
+            --print-summary \
+            build
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: pizzeria-linux
+          path: build/bin/pizzeria_app
+          if-no-files-found: error
+
+  build-windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S lab2 -B build_windows -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build_windows --config Release --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build_windows --build-config Release --output-on-failure
+
+      - name: Package application
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifact_windows | Out-Null
+          $app = Get-ChildItem -Path build_windows -Filter pizzeria_app.exe -Recurse |
+            Select-Object -First 1
+          if ($null -eq $app) { throw "pizzeria_app.exe was not produced" }
+          Copy-Item $app.FullName -Destination artifact_windows
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: pizzeria-windows
+          path: artifact_windows/
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [build, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*/*
