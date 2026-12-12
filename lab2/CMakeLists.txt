@@ -7,6 +7,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(PIZZERIA_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(PIZZERIA_BUILD_TESTS "Build the unit test suite" ON)
+option(PIZZERIA_ENABLE_COVERAGE "Enable code coverage and check threshold" OFF)
+
+if(PIZZERIA_ENABLE_COVERAGE)
+    find_program(GCOVR_PATH gcovr)
+    if(NOT GCOVR_PATH)
+        message(FATAL_ERROR "gcovr not found. Install gcovr (pip install gcovr) or disable PIZZERIA_ENABLE_COVERAGE.")
+    endif()
+endif()
 
 file(GLOB_RECURSE PIZZERIA_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
@@ -51,3 +59,26 @@ endif()
 
 set_target_properties(pizzeria_app PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+if(PIZZERIA_BUILD_TESTS AND PIZZERIA_ENABLE_COVERAGE)
+    target_compile_options(pizzeria_core PRIVATE --coverage -O0 -g)
+    target_link_options(pizzeria_core PRIVATE --coverage)
+
+    target_compile_options(pizzeria_tests PRIVATE --coverage -O0 -g)
+    target_link_options(pizzeria_tests PRIVATE --coverage)
+
+    add_custom_target(coverage
+        COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
+        COMMAND ${GCOVR_PATH}
+            --root ${CMAKE_CURRENT_SOURCE_DIR}
+            --filter ${CMAKE_CURRENT_SOURCE_DIR}/src/
+            --exclude ${CMAKE_CURRENT_SOURCE_DIR}/tests/
+            --fail-under-line 90
+            --print-summary
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+        DEPENDS pizzeria_tests
+        USES_TERMINAL
+        COMMENT "Running tests and checking line coverage >= 90%"
+        VERBATIM
+    )
+endif()
