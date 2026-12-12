@@ -1,7 +1,5 @@
 # Пиццерия — объектно-ориентированный проект на C++
 
-[![Lab 2 CI/CD](https://github.com/Brodiga585/university/actions/workflows/lab2.yml/badge.svg?branch=main)](https://github.com/Brodiga585/university/actions/workflows/lab2.yml)
-
 ## Архитектура
 
 Код разделён на предметные модули. Заголовочные файлы находятся в
