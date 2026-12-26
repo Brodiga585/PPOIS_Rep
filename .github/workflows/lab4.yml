@@ -1,0 +1,129 @@
+name: Lab 4 CI/CD (Sorting & Directed Graph)
+
+on:
+  push:
+    branches: [main, feature-lab4, "feature/*"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux - ${{ matrix.project.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - name: sorts
+            path: lab4/sorts
+            coverage_target: coverage_sorts
+            app_bin: sorts_cli
+          - name: graph
+            path: lab4/graph
+            coverage_target: coverage_graph
+            app_bin: graph_cli
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install analysis and coverage tools
+        run: sudo apt-get update && sudo apt-get install -y cppcheck gcovr
+
+      - name: Run static analysis
+        run: |
+          cppcheck --enable=warning,performance \
+            --error-exitcode=1 \
+            --std=c++17 \
+            --suppress=missingIncludeSystem \
+            --suppress=missingInclude \
+            ${{ matrix.project.path }}/src ${{ matrix.project.path }}/include
+
+      - name: Configure CMake with coverage
+        run: >
+          cmake -S ${{ matrix.project.path }} -B build_${{ matrix.project.name }}
+          -DCMAKE_BUILD_TYPE=Debug
+          -DLAB4_ENABLE_COVERAGE=ON
+          -DLAB4_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build_${{ matrix.project.name }} --parallel
+
+      - name: Run unit tests and check coverage
+        run: cmake --build build_${{ matrix.project.name }} --target ${{ matrix.project.coverage_target }}
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab4-${{ matrix.project.name }}-linux
+          path: build_${{ matrix.project.name }}/bin/${{ matrix.project.app_bin }}
+          if-no-files-found: error
+
+  build-windows:
+    name: Windows - ${{ matrix.project.name }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - name: sorts
+            path: lab4/sorts
+            app_bin: sorts_cli
+          - name: graph
+            path: lab4/graph
+            app_bin: graph_cli
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: >
+          cmake -S ${{ matrix.project.path }} -B build_${{ matrix.project.name }}
+          -DCMAKE_BUILD_TYPE=Release
+          -DLAB4_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build_${{ matrix.project.name }} --config Release --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build_${{ matrix.project.name }} --build-config Release --output-on-failure
+
+      - name: Package application
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifact_${{ matrix.project.name }}_windows | Out-Null
+          $app = Get-ChildItem -Path build_${{ matrix.project.name }} -Filter ${{ matrix.project.app_bin }}.exe -Recurse |
+            Select-Object -First 1
+          if ($null -eq $app) { throw "${{ matrix.project.app_bin }}.exe was not produced" }
+          Copy-Item $app.FullName -Destination artifact_${{ matrix.project.name }}_windows
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab4-${{ matrix.project.name }}-windows
+          path: artifact_${{ matrix.project.name }}_windows/
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [build, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*/*
